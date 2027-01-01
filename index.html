@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Absensi Guru</title>
+<style>
+  :root{--bg:#eef3f1;--kartu:#fff;--teks:#16302b;--utama:#0f6b5c;--garis:#c5d5d0;color-scheme:light}
+  @media (prefers-color-scheme:dark){:root{--bg:#10201d;--kartu:#18302b;--teks:#e6f1ee;--utama:#2f9c88;--garis:#35544d;color-scheme:dark}}
+  body{margin:0;background:var(--bg);color:var(--teks);font:16px/1.5 system-ui,sans-serif}
+  main{max-width:440px;margin:auto;padding:16px}
+  section{background:var(--kartu);border-radius:10px;padding:16px;margin-bottom:12px}
+  #jam{font-size:3rem;font-weight:700;font-variant-numeric:tabular-nums;margin:0}
+  input,select,button{width:100%;box-sizing:border-box;font:inherit;padding:11px;margin-top:8px;border-radius:8px;border:1px solid var(--garis);background:var(--kartu);color:var(--teks)}
+  button{background:var(--utama);border-color:var(--utama);color:#fff;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.45}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  td,th{border-bottom:1px solid var(--garis);padding:6px;text-align:left}
+  .gulir{overflow-x:auto}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Absensi Guru</h1>
+  <p id="jam"></p>
+  <p id="pesan" role="status"></p>
+
+  <section id="login">
+    <input id="id" placeholder="ID Guru (mis. G001)">
+    <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+    <button onclick="masukAkun()">Buka absensi</button>
+  </section>
+
+  <section id="panel" hidden>
+    <strong id="nama"></strong>
+    <div id="info"></div>
+    <button onclick="nyalakanKamera()">Buka kamera</button>
+    <video id="video" autoplay playsinline muted hidden style="width:100%;border-radius:8px;transform:scaleX(-1)"></video>
+    <button id="bJepret" onclick="jepret()" disabled>Jepret</button>
+    <img id="pratinjau" alt="Pratinjau selfie" hidden style="width:100%;border-radius:8px">
+    <button id="bMasuk" onclick="kirim('masuk')">Absen masuk</button>
+    <button id="bPulang" onclick="kirim('pulang')">Absen pulang</button>
+    <select id="jenis"><option>Izin</option><option>Sakit</option></select>
+    <input id="ket" placeholder="Keterangan izin/sakit" maxlength="200">
+    <button id="bIzin" onclick="kirim(el('jenis').value)">Kirim izin/sakit</button>
+  </section>
+
+  <details>
+    <summary>Rekap bulanan (admin)</summary>
+    <section>
+      <input id="pinAdmin" type="password" placeholder="PIN admin">
+      <input id="bulan" type="month">
+      <button onclick="lihatRekap()">Tampilkan rekap</button>
+      <button onclick="unduhPdf()">Buat PDF untuk dicetak</button>
+      <a id="unduh" hidden>Unduh PDF rekap</a>
+      <div class="gulir"><table id="tabel"></table></div>
+    </section>
+  </details>
+</main>
+<script>
+const el = x => document.getElementById(x);
+// GANTI dengan URL web app Apps Script (berakhiran /exec)
+const API_URL = 'https://script.google.com/macros/s/AKfycbwXSVQKfoiyPsMfEWXspUZOvSXf3JU6s2zpVRgL5X2izuMe79wMSGZPP_ECMJiKg8M1xg/exec';
+let foto = '';
+
+async function nyalakanKamera() {
+  try {
+    const aliran = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false});
+    el('video').srcObject = aliran;
+    el('video').hidden = false;
+    el('pratinjau').hidden = true;
+    el('bJepret').disabled = false;
+    foto = '';
+  } catch (e) {
+    el('pesan').textContent = 'Kamera tidak bisa dibuka. Izinkan akses kamera di browser.';
+  }
+}
+
+function matikanKamera() {
+  const v = el('video');
+  if (v.srcObject) v.srcObject.getTracks().forEach(t => t.stop());
+  v.srcObject = null;
+  v.hidden = true;
+  el('bJepret').disabled = true;
+}
+
+function jepret() {
+  const v = el('video');
+  if (!v.videoWidth) return;
+  const skala = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth * skala;
+  c.height = v.videoHeight * skala;
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  foto = c.toDataURL('image/jpeg', 0.7);
+  el('pratinjau').src = foto;
+  el('pratinjau').hidden = false;
+  matikanKamera();
+}
+
+setInterval(() => {
+  el('jam').textContent = new Date().toLocaleTimeString('id-ID', {timeZone:'Asia/Jakarta'});
+}, 1000);
+el('bulan').value = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Jakarta'}).slice(0,7);
+
+function server(sukses) {
+  el('pesan').textContent = 'Memproses...';
+  const panggil = aksi => async (...args) => {
+    let hasil;
+    try {
+      const r = await fetch(API_URL, {method:'POST', body:JSON.stringify({aksi, args})});
+      hasil = await r.json();
+    } catch (e) {
+      el('pesan').textContent = 'Gagal terhubung. Periksa internet, API_URL, dan akses deployment.';
+      return;
+    }
+    if (hasil.error) el('pesan').textContent = hasil.error;
+    else sukses(hasil.data);
+  };
+  return {status:panggil('status'), absen:panggil('absen'), rekap:panggil('rekap'), rekapPdf:panggil('rekapPdf')};
+}
+
+function tampil(s) {
+  el('login').hidden = true;
+  el('panel').hidden = false;
+  el('nama').textContent = s.nama + ' - ' + s.sekolah;
+  el('info').textContent = `Jadwal: ${s.jadwal}. ` + (s.status
+    ? `Status: ${s.status} | Masuk: ${s.masuk || '-'} | Pulang: ${s.pulang || '-'}`
+    : 'Belum absen hari ini.');
+  el('bMasuk').disabled = !!s.status;
+  el('bIzin').disabled = !!s.status;
+  el('bPulang').disabled = !s.masuk || !!s.pulang;
+  el('pesan').textContent = '';
+}
+
+function masukAkun() {
+  server(tampil).status(el('id').value, el('pin').value);
+}
+
+function kirim(jenis) {
+  const jalan = (lat, lng) =>
+    server(s => {
+      tampil(s);
+      foto = '';
+      el('pratinjau').hidden = true;
+      el('pesan').textContent = 'Tersimpan.';
+    })
+      .absen(el('id').value, el('pin').value, jenis, el('ket').value, lat, lng, foto);
+  if (jenis === 'masuk' || jenis === 'pulang') {
+    if (!foto) { el('pesan').textContent = 'Ambil foto selfie dulu.'; return; }
+    el('pesan').textContent = 'Mengambil lokasi...';
+    navigator.geolocation.getCurrentPosition(
+      p => jalan(p.coords.latitude, p.coords.longitude),
+      () => el('pesan').textContent = 'Lokasi tidak bisa dibaca. Aktifkan GPS dan izinkan akses lokasi.',
+      {enableHighAccuracy:true, timeout:15000});
+  } else jalan(null, null);
+}
+
+function unduhPdf() {
+  el('unduh').hidden = true;
+  server(f => {
+    const a = el('unduh');
+    a.href = 'data:application/pdf;base64,' + f.isi;
+    a.download = f.nama;
+    a.hidden = false;
+    el('pesan').textContent = 'PDF siap diunduh.';
+  }).rekapPdf(el('pinAdmin').value, el('bulan').value);
+}
+
+function lihatRekap() {
+  server(data => {
+    const t = el('tabel');
+    t.textContent = '';
+    const baris = (isi, tag) => {
+      const tr = t.insertRow();
+      isi.forEach(v => tr.appendChild(document.createElement(tag)).textContent = v);
+    };
+    const kolom = ['Hadir','Terlambat','Izin','Sakit'];
+    baris(['Nama', ...kolom], 'th');
+    data.forEach(r => baris([r.nama, ...kolom.map(k => r[k])], 'td'));
+    el('pesan').textContent = '';
+  }).rekap(el('pinAdmin').value, el('bulan').value);
+}
+</script>
+</body>
+</html>
