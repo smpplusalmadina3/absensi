@@ -24,7 +24,7 @@
 <main>
   <h1>Absensi Guru</h1>
   <p id="jam"></p>
-  <p id="pesan" role="status"></p>
+  <p id="pesan" role="status" style="position:sticky;top:0;background:var(--bg);font-weight:600"></p>
 
   <section id="login">
     <input id="id" placeholder="ID Guru (mis. G001)">
@@ -47,21 +47,46 @@
   </section>
 
   <details>
-    <summary>Rekap bulanan (admin)</summary>
+    <summary>Menu admin</summary>
     <section>
-      <input id="pinAdmin" type="password" placeholder="PIN admin">
+      <input id="pinAdmin" type="password" placeholder="Password admin">
       <input id="bulan" type="month">
+      <select id="minggu">
+        <option value="0">Sebulan penuh</option><option value="1">Minggu 1</option><option value="2">Minggu 2</option>
+        <option value="3">Minggu 3</option><option value="4">Minggu 4</option><option value="5">Minggu 5</option><option value="6">Minggu 6</option>
+      </select>
       <button onclick="lihatRekap()">Tampilkan rekap</button>
       <button onclick="unduhPdf()">Buat PDF untuk dicetak</button>
       <a id="unduh" hidden>Unduh PDF rekap</a>
       <div class="gulir"><table id="tabel"></table></div>
+
+      <h3>Pengaturan sekolah</h3>
+      <button onclick="muatPengaturan()">Buka pengaturan</button>
+      <div id="atur" hidden>
+        <label>Nama sekolah <input id="sekolah"></label>
+        <label>Nama kepala sekolah <input id="kepsek"></label>
+        <label>NIP kepala sekolah <input id="nip"></label>
+        <label>Absensi mulai dihitung <input id="mulai" type="date"></label>
+        <button onclick="simpan()">Simpan pengaturan</button>
+      </div>
+
+      <h3>Tambah hari libur</h3>
+      <label>Dari tanggal <input id="libur1" type="date"></label>
+      <label>Sampai tanggal (kosongkan jika sehari) <input id="libur2" type="date"></label>
+      <input id="ketLibur" placeholder="Keterangan libur" maxlength="100">
+      <button onclick="simpanLibur()">Simpan hari libur</button>
+
+      <h3>Ganti password</h3>
+      <input id="baru1" type="password" placeholder="Password baru (min. 6 karakter)">
+      <input id="baru2" type="password" placeholder="Ulangi password baru">
+      <button onclick="ubahPassword()">Ganti password</button>
     </section>
   </details>
 </main>
 <script>
 const el = x => document.getElementById(x);
 // GANTI dengan URL web app Apps Script (berakhiran /exec)
-const API_URL = 'https://script.google.com/macros/s/AKfycbwXSVQKfoiyPsMfEWXspUZOvSXf3JU6s2zpVRgL5X2izuMe79wMSGZPP_ECMJiKg8M1xg/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxyb5usr7JlRAWWUmfcBzZgAJe00xqh9W5wPNrFRXpWsJxvSoHO6O_rfgj4G9C8_HON/exec';
 let foto = '';
 
 async function nyalakanKamera() {
@@ -118,14 +143,16 @@ function server(sukses) {
     if (hasil.error) el('pesan').textContent = hasil.error;
     else sukses(hasil.data);
   };
-  return {status:panggil('status'), absen:panggil('absen'), rekap:panggil('rekap'), rekapPdf:panggil('rekapPdf')};
+  return {status:panggil('status'), absen:panggil('absen'), rekap:panggil('rekap'), rekapPdf:panggil('rekapPdf'),
+    ambilPengaturan:panggil('ambilPengaturan'), simpanPengaturan:panggil('simpanPengaturan'), gantiPassword:panggil('gantiPassword'),
+    tambahLibur:panggil('tambahLibur')};
 }
 
 function tampil(s) {
   el('login').hidden = true;
   el('panel').hidden = false;
   el('nama').textContent = s.nama + ' - ' + s.sekolah;
-  el('info').textContent = `Jadwal: ${s.jadwal}. ` + (s.status
+  el('info').textContent = (s.libur ? `HARI INI LIBUR: ${s.libur}. ` : `Jadwal: ${s.jadwal}. `) + (s.status
     ? `Status: ${s.status} | Masuk: ${s.masuk || '-'} | Pulang: ${s.pulang || '-'}`
     : 'Belum absen hari ini.');
   el('bMasuk').disabled = !!s.status;
@@ -165,7 +192,39 @@ function unduhPdf() {
     a.download = f.nama;
     a.hidden = false;
     el('pesan').textContent = 'PDF siap diunduh.';
-  }).rekapPdf(el('pinAdmin').value, el('bulan').value);
+  }).rekapPdf(el('pinAdmin').value, el('bulan').value, el('minggu').value);
+}
+
+const bidang = ['sekolah','kepsek','nip','mulai'];
+
+function isiPengaturan(s, pesan) {
+  bidang.forEach(k => el(k).value = s[k]);
+  el('atur').hidden = false;
+  el('pesan').textContent = pesan;
+}
+
+function muatPengaturan() {
+  server(s => isiPengaturan(s, '')).ambilPengaturan(el('pinAdmin').value);
+}
+
+function simpan() {
+  const isi = Object.fromEntries(bidang.map(k => [k, el(k).value]));
+  server(s => isiPengaturan(s, 'Pengaturan tersimpan.')).simpanPengaturan(el('pinAdmin').value, isi);
+}
+
+function ubahPassword() {
+  const baru = el('baru1').value;
+  if (baru !== el('baru2').value) { el('pesan').textContent = 'Ulangan password tidak sama.'; return; }
+  server(() => {
+    el('pinAdmin').value = baru;
+    el('baru1').value = el('baru2').value = '';
+    el('pesan').textContent = 'Password sudah diganti.';
+  }).gantiPassword(el('pinAdmin').value, baru);
+}
+
+function simpanLibur() {
+  server(n => el('pesan').textContent = n + ' hari libur ditambahkan.')
+    .tambahLibur(el('pinAdmin').value, el('libur1').value, el('libur2').value, el('ketLibur').value);
 }
 
 function lihatRekap() {
@@ -176,11 +235,11 @@ function lihatRekap() {
       const tr = t.insertRow();
       isi.forEach(v => tr.appendChild(document.createElement(tag)).textContent = v);
     };
-    const kolom = ['Hadir','Terlambat','Izin','Sakit'];
+    const kolom = ['Hadir','Terlambat','Izin','Sakit','Alpa','Persen'];
     baris(['Nama', ...kolom], 'th');
     data.forEach(r => baris([r.nama, ...kolom.map(k => r[k])], 'td'));
     el('pesan').textContent = '';
-  }).rekap(el('pinAdmin').value, el('bulan').value);
+  }).rekap(el('pinAdmin').value, el('bulan').value, el('minggu').value);
 }
 </script>
 </body>
